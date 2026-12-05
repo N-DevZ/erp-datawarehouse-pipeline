@@ -105,7 +105,24 @@ def copier_table(cur_source, cur_dwh, table, extracted_at):
     return obtenu
 
 # ===========================================================================
-# 4. TRAITEMENT PRINCIPAL
+# 4. Mise à jour du watermark (meta.extraction_watermark)
+# ===========================================================================
+
+def poser_watermark(cur_dwh, table, extracted_at):
+    """Après un full load, le watermark repart de ce que landing contient vraiment."""
+    cur_dwh.execute(
+        sql.SQL(
+            """INSERT INTO meta.extraction_watermark (table_name, last_updated_at, last_run_at)
+               SELECT %s, max(updated_at), %s FROM {cible}
+               ON CONFLICT (table_name) DO UPDATE
+               SET last_updated_at = EXCLUDED.last_updated_at,
+                   last_run_at     = EXCLUDED.last_run_at;"""
+        ).format(cible=sql.Identifier("landing", table)),
+        (table, extracted_at),                                                                                                          
+    )
+
+# ===========================================================================
+# 5. TRAITEMENT PRINCIPAL
 # ===========================================================================
 
 def main():
@@ -123,6 +140,7 @@ def main():
         with source.cursor() as cur_source, dwh.cursor() as cur_dwh:
             for table in TABLES:
                 total += copier_table(cur_source, cur_dwh, table, extracted_at)
+                poser_watermark(cur_dwh, table, extracted_at)
         
         # Validation globale : rend les 5 tables visibles simultanément dans le DWH
         dwh.commit()
